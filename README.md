@@ -16,7 +16,7 @@ Os valores ficam salvos no navegador para a próxima proposta.
 
 ## De onde vêm os dados
 
-Tudo, exceto o preço, é lido **ao vivo** do site público [institutolibanopos.com.br](https://institutolibanopos.com.br):
+Tudo, exceto o preço, vem do site público [institutolibanopos.com.br](https://institutolibanopos.com.br):
 
 | Informação | Fonte |
 |---|---|
@@ -25,7 +25,16 @@ Tudo, exceto o preço, é lido **ao vivo** do site público [institutolibanopos.
 | Campanha do mês e portaria do MEC | texto da página do curso |
 | **Valores** | digitados pelo vendedor (o site mostra preço cheio, não o negociado) |
 
-Por que ao vivo, e não uma lista copiada: a campanha muda todo mês e o catálogo muda sempre. Uma cópia ficaria desatualizada sem ninguém perceber. O custo disso é que a ferramenta precisa de internet e depende da estrutura atual do site. Se ela mudar, a busca para e a tela avisa.
+O gerador tenta ler o site ao vivo. Desde dezembro de 2026 o site não autoriza mais a leitura por outras páginas (CORS), então ele usa uma cópia dos dados públicos, em `dados/cursos.json`. A tela mostra a data da cópia.
+
+**Atualizar a cópia** (no começo de cada mês, quando a campanha muda):
+
+```
+node atualizar.mjs
+git add dados/cursos.json && git commit -m "Atualiza os cursos" && git push
+```
+
+Se a cópia for de outro mês, o campo da campanha fica vazio e a tela avisa, para ninguém oferecer promoção vencida.
 
 ## Atalho
 
@@ -37,7 +46,7 @@ index.html#curso=fisioterapia-na-saude-da-mulher&avista=1328,80&parc=119,90&rap=
 
 ## Técnica
 
-Um único `index.html`, sem build e sem servidor. Ele usa só JavaScript puro, e a fonte (Poppins) e as logos estão embutidas no arquivo. O PDF sai pela impressão do navegador, que gera um arquivo vetorial, leve e com texto selecionável.
+Um único `index.html`, sem build e sem servidor, mais a cópia dos cursos em `dados/`. Ele usa só JavaScript puro, e a fonte (Poppins) e as logos estão embutidas no arquivo. O PDF sai pela impressão do navegador, que gera um arquivo vetorial, leve e com texto selecionável.
 
 ---
 

@@ -6,9 +6,12 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Gerador de Proposta — Líbano</title>
 <!--
-  Gerador de proposta comercial da Faculdade Líbano. Busca o curso AO VIVO no site
-  (institutolibanopos.com.br responde com access-control-allow-origin: *, então funciona
-  até abrindo o arquivo com duplo clique) e só pede o que o site não tem: o VALOR.
+  Gerador de proposta comercial da Faculdade Líbano. Tenta ler o curso AO VIVO no site
+  (institutolibanopos.com.br) e, se o navegador bloquear, usa a cópia em dados/cursos.json.
+  Só pede o que o site não tem: o VALOR.
+  Por que a cópia: em dez/2026 o site parou de mandar access-control-allow-origin e a leitura
+  direta parou de funcionar. A cópia é refeita com "node atualizar.mjs" (uma vez por mês, no mínimo:
+  a campanha de uma cópia de outro mês NÃO é preenchida, para não oferecer promoção vencida).
 
   De onde vem cada coisa:
   - catálogo (nome/alias/área)    → __NEXT_DATA__ da home (props.pageProps.allCourses)
@@ -366,7 +369,7 @@
     </button>
     <p class="hint">Na janela que abrir, escolha <b>Salvar como PDF</b>.</p>
     <p id="status" class="status"></p>
-    <p class="credit">Ferramenta independente de apoio comercial. Dados dos cursos lidos ao vivo do site público institutolibanopos.com.br.</p>
+    <p class="credit">Ferramenta independente de apoio comercial. Dados dos cursos obtidos do site público institutolibanopos.com.br.</p>
   </aside>
 
   <main class="preview">
@@ -381,6 +384,8 @@
   "use strict";
 
   const SITE = "https://institutolibanopos.com.br";
+  // Endereço completo ao abrir por duplo clique (file:// não lê arquivo vizinho).
+  const COPIA = (location.protocol === "file:" ? "https://jeanfelipecr-ds.github.io/gerador-proposta-libano/" : "") + "dados/cursos.json";
   const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
   const MES_ABBR = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
   const EXTENSO = ["zero", "uma", "duas", "três", "quatro", "cinco", "seis", "sete"];
@@ -421,7 +426,7 @@
     return n > 0 ? n : null;
   }
 
-  const state = { courses: [], hits: [], active: 0, course: null, loading: null };
+  const state = { courses: [], hits: [], active: 0, course: null, loading: null, copia: null };
 
   function setStatus(msg, tone) {
     const el = $("#status");
@@ -453,21 +458,63 @@
     return JSON.parse(m[1]);
   }
 
+  // ---------- cópia (quando o site bloqueia a leitura pelo navegador) ----------
+  async function loadCopia() {
+    const r = await fetch(COPIA, { cache: "no-cache" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const d = await r.json();
+    const quando = new Date(d.atualizado), hoje = new Date();
+    state.copia = {
+      data: quando.toLocaleDateString("pt-BR"),
+      mesAtual: quando.getMonth() === hoje.getMonth() && quando.getFullYear() === hoje.getFullYear(),
+      cursos: new Map(d.cursos.map(c => [c.alias, c]))
+    };
+    return d.cursos.map(c => ({ name: c.name, alias: c.alias, area: [{ alias: c.area, name: c.areaName }] }));
+  }
+  function pickCopia(c) {
+    const d = state.copia.cursos.get(c.alias);
+    // Campanha só vale se a cópia E o texto do site forem do mês corrente.
+    const campOk = !!d.camp && state.copia.mesAtual && norm(d.mes) === norm(MESES[new Date().getMonth()]);
+    state.course = {
+      url: SITE + "/pos-graduacao/" + c.area + "/curso/" + c.alias,
+      alias: d.alias,
+      name: d.titulo,
+      areaName: d.areaCurso || c.areaName,
+      workload: d.workload,
+      tccRequired: d.tcc,
+      internshipRequired: d.estagio,
+      disciplinas: d.disc.map(x => ({ name: x[0], h: x[1] })),
+      mes: campOk ? d.mes : "",
+      mec: d.mec
+    };
+    $("#f-camp").value = campOk ? d.camp : "";
+    renderPicked();
+    if (campOk) setStatus("Curso carregado (dados do site em " + state.copia.data + "). Confira os valores e gere o PDF.", "ok");
+    else setStatus("Curso carregado, mas SEM a campanha: os dados são de " + state.copia.data + ". Confira a campanha deste mês no site e digite em “Mais opções”.", "err");
+    render();
+  }
+
   async function loadCatalog() {
-    setStatus("Carregando o catálogo de cursos do site…");
+    setStatus("Carregando o catálogo de cursos…");
     try {
-      const nd = nextData(await getHTML(SITE + "/"));
-      const all = (nd.props && nd.props.pageProps && nd.props.pageProps.allCourses) || [];
+      let all;
+      try {
+        const nd = nextData(await getHTML(SITE + "/"));
+        all = (nd.props && nd.props.pageProps && nd.props.pageProps.allCourses) || [];
+        if (!all.length) throw new Error("catálogo vazio");
+      } catch (e) {
+        all = await loadCopia();
+      }
       const seen = new Set();
       state.courses = all
         .filter(c => c && c.alias && c.name && c.area && c.area[0] && !seen.has(c.alias) && seen.add(c.alias))
         .map(c => ({ name: c.name.trim(), alias: c.alias, area: c.area[0].alias, areaName: c.area[0].name || "", key: norm(c.name) }));
       if (!state.courses.length) throw new Error("catálogo vazio");
       $("#q").disabled = false;
-      setStatus(state.courses.length.toLocaleString("pt-BR") + " cursos carregados do site. Busque pelo nome.", "ok");
+      setStatus(state.courses.length.toLocaleString("pt-BR") + " cursos carregados" + (state.copia ? " (dados do site em " + state.copia.data + ")" : " do site") + ". Busque pelo nome.", "ok");
       return true;
     } catch (e) {
-      setStatus("Não consegui acessar o site da Líbano (" + e.message + "). Confira a internet e recarregue a página.", "err");
+      setStatus("Não consegui carregar os cursos (" + e.message + "). Confira a internet e recarregue a página.", "err");
       return false;
     }
   }
@@ -498,6 +545,7 @@
     $("#results").hidden = true;
     $("#q").value = c.name;
     state.loading = c.alias;
+    if (state.copia) { pickCopia(c); return; }
     setStatus("Buscando “" + c.name + "” no site…");
     try {
       const url = SITE + "/pos-graduacao/" + c.area + "/curso/" + c.alias;
